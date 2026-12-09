@@ -19,3 +19,18 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
+
+  # Web build of the Expo app, so phones can open it in a browser (no Expo Go)
+  - type: web
+    name: coating-portal-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci --legacy-peer-deps && npx expo export -p web
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: EXPO_PUBLIC_BACKEND_URL
+        value: https://coating-portal-api.onrender.com
