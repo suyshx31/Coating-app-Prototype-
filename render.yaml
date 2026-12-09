@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: coating-portal-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: JWT_SECRET
+        generateValue: true
+      # Supabase session-pooler string (Render has no IPv6, so not the direct one)
+      - key: DATABASE_URL
+        sync: false
+      - key: CLOUDCONVERT_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
