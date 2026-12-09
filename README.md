@@ -25,7 +25,7 @@ Coating inspection was recorded on paper and in hand-filled Excel templates. Rea
 | Database | PostgreSQL (Supabase) |
 | Reports | openpyxl, pandas, CloudConvert (XLSX → PDF), Resend (email) |
 | Testing | pytest |
-| Deployment | Railway (backend) |
+| Deployment | Render (backend, via `render.yaml` blueprint) |
 
 ## Project structure
 
