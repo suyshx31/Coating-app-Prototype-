@@ -400,16 +400,13 @@ def _field_range(wo: dict, stage: dict, fdef: dict, values: dict):
     if rng == "dft_window":
         return _dft_limits_for_stage(wo, stage)
     if rng == "wft":
-        # WFT window derived from the stage's DFT window and the submitted
-        # volume % solids: WFT = DFT / (solids/100). Skipped if solids absent.
+        # max-only: WFT_max = DFT_max x the paint product's wft_to_dft_ratio
+        # (migration 0009). Skipped when the product has no ratio on file.
         dft = _dft_limits_for_stage(wo, stage)
-        try:
-            solids = float(values.get("volume_pct_solids"))
-        except (TypeError, ValueError):
+        ratio = values.get("_wft_to_dft_ratio")
+        if not dft or not ratio:
             return None
-        if not dft or solids <= 0:
-            return None
-        return round(dft[0] * 100 / solids, 1), round(dft[1] * 100 / solids, 1)
+        return 0.0, round(dft[1] * float(ratio), 1)
     return None
 
 
@@ -423,7 +420,7 @@ def _validate_stage_fields(wo: dict, stage: dict, values: dict, phase: str = "en
     out-of-range numbers produce errors (stage result -> fail); DFT fields
     marked hard_block_max escalate over-max to a submission hard block.
     range_context supplies values from the other phase for derived windows
-    (e.g. WFT depends on volume % solids captured at start).
+    (e.g. WFT depends on the paint product captured at start).
     """
     missing: List[str] = []
     errors: List[str] = []
@@ -726,7 +723,10 @@ async def paint_options(_=Depends(get_current_user)):
               await pool.fetch("select supplier_name from approved_paint_suppliers order by 1")]
 
     products: dict = {b: {"primer": [], "intermediate": [], "top": []} for b in brands}
-    for r in await pool.fetch("select brand, product_name, coat_roles from paint_products order by brand, product_name"):
+    wft_ratios: dict = {}
+    for r in await pool.fetch("select brand, product_name, coat_roles, wft_to_dft_ratio from paint_products order by brand, product_name"):
+        if r["wft_to_dft_ratio"] is not None:
+            wft_ratios[f"{r['brand']}::{r['product_name']}"] = float(r["wft_to_dft_ratio"])
         for role in r["coat_roles"]:
             if r["brand"] in products and role in products[r["brand"]]:
                 products[r["brand"]][role].append(r["product_name"])
@@ -757,7 +757,8 @@ async def paint_options(_=Depends(get_current_user)):
         "products": products,          # products[brand][primer|intermediate|top]
         "colors": [r["c"] for r in color_rows],
         "shades": shades,              # keyed "BRAND::PRODUCT"
-        "ral": ral,                    # "RAL 3001 · Signal red" (217 rows)
+        "wft_ratios": wft_ratios,      # keyed "BRAND::PRODUCT"; WFT_max = DFT_max x ratio
+        "ral": ral,                   # "RAL 3001 · Signal red" (217 rows)
         "operators": operators,        # [{name, designation}]
         "operator_designations": sorted({o["designation"] for o in operators}),
         "shifts": ["First Shift", "Second Shift"],
@@ -1007,11 +1008,16 @@ async def submit_stage(
 
         # ---- server-side validation from the stage's field definitions ----
         # end-phase only; start-phase values were validated and stored at /start
-        # (they also feed derived ranges, e.g. WFT needs start-phase % solids)
+        # (they also feed derived ranges, e.g. WFT needs the start-phase product)
         values = body.fields or {}
         start_values = stage.get("start_fields") or {}
+        paint = {**start_values, **values}  # single-shot submits carry start fields too
+        ratio = await conn.fetchval(
+            "select wft_to_dft_ratio from paint_products where brand = $1 and product_name = $2",
+            paint.get("brand"), paint.get("product"))
         missing, errors, hard_block = _validate_stage_fields(
-            wo, stage, values, phase="end", range_context=start_values)
+            wo, stage, values, phase="end",
+            range_context={**start_values, "_wft_to_dft_ratio": ratio})
         if missing:
             raise HTTPException(400, f"Missing required fields for stage '{stage_key}': {', '.join(missing)}")
 

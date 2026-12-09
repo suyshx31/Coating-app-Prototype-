@@ -208,7 +208,8 @@ export type PaintOptions = {
   products: Record<string, { primer: string[]; intermediate: string[]; top: string[] }>;
   colors: string[];
   shades: Record<string, string[]>; // keyed "BRAND::PRODUCT"
-  ral: string[];                    // "RAL 3001 · Signal red" (RAL Classic)
+  wft_ratios: Record<string, number>; // keyed "BRAND::PRODUCT"; WFT_max = DFT_max x ratio
+  ral: string[];                   // "RAL 3001 · Signal red" (RAL Classic)
   operators: { name: string; designation: string }[];
   operator_designations: string[];
   shifts: string[]; // "First Shift" | "Second Shift"

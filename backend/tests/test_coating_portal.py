@@ -149,7 +149,7 @@ def _valid_fields(detail, stage_key, phase=None, **overrides):
                 vals[k] = (lo + hi) / 2
             elif rng == "wft":
                 lo, hi = detail["coat_limits"][stage["dft_window"]]
-                vals[k] = round(((lo + hi) / 2) * 100 / 68, 1)  # solids=68 above
+                vals[k] = (lo + hi) / 2  # under DFT_max x ratio (all ratios >= 1)
             else:
                 vals[k] = 1
     vals.update(overrides)
@@ -332,15 +332,27 @@ class TestStageValidation:
         assert r.status_code == 200
         assert r.json()["result"] == "fail"
 
-    def test_wft_check_currently_skipped(self, auth, spec):
-        # migration 0009 removed volume_pct_solids (old WFT formula input); the
-        # ratio-based WFT_max = DFT_max x wft_to_dft_ratio check is not yet
-        # implemented, so WFT values are recorded but not validated.
-        # TODO: assert the max-only window once the ratio formula lands.
+    def test_wft_over_ratio_max_fails(self, auth, spec):
+        # WFT_max = DFT_max x wft_to_dft_ratio; RESIST 86 ratio is 1.35
         wo = _create_wo(auth, spec, "only_primer")
         detail = _detail(auth, wo["work_order_id"])
+        _, primer_hi = detail["coat_limits"]["primer"]
+        wft_max = round(primer_hi * 1.35, 1)
         r = _submit(auth, wo["work_order_id"], "primer_coat",
-                    _valid_fields(detail, "primer_coat", wft_um=9999))
+                    _valid_fields(detail, "primer_coat", wft_um=wft_max))
+        assert r.status_code == 200 and r.json()["result"] == "pass", r.text
+        wo = _create_wo(auth, spec, "only_primer")
+        r = _submit(auth, wo["work_order_id"], "primer_coat",
+                    _valid_fields(detail, "primer_coat", wft_um=wft_max + 1))
+        assert r.status_code == 200
+        assert r.json()["result"] == "fail"
+
+    def test_wft_skipped_without_ratio(self, auth, spec):
+        # JOTACOTE UNIVERSAL N10 (non-MIO) has no ratio on file -> no WFT check
+        wo = _create_wo(auth, spec, "primer_intermediate")
+        detail = _detail(auth, wo["work_order_id"])
+        r = _submit(auth, wo["work_order_id"], "intermediate_coat",
+                    _valid_fields(detail, "intermediate_coat", wft_um=9999))
         assert r.status_code == 200
         assert r.json()["result"] == "pass"
 

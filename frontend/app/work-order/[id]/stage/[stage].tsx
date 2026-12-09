@@ -72,6 +72,7 @@ function dftWindow(wo: WorkOrderDetail, stage: Stage): [number, number] {
 // Client-side mirror of the server's range resolution (captions + hard-block hint).
 function fieldRange(
   wo: WorkOrderDetail, stage: Stage, def: FieldDef, values: Record<string, string>,
+  wftRatios?: Record<string, number>,
 ): [number, number] | null {
   switch (def.range) {
     case "pct":
@@ -84,10 +85,10 @@ function fieldRange(
     case "dft_window":
       return dftWindow(wo, stage);
     case "wft": {
-      const solids = n(values["volume_pct_solids"] ?? "");
-      if (!solids || solids <= 0) return null;
-      const [lo, hi] = dftWindow(wo, stage);
-      return [Math.round((lo * 100) / solids * 10) / 10, Math.round((hi * 100) / solids * 10) / 10];
+      // max-only, mirrors server: WFT_max = DFT_max x product's wft_to_dft_ratio
+      const ratio = wftRatios?.[`${values["brand"]}::${values["product"]}`];
+      if (!ratio) return null;
+      return [0, Math.round(dftWindow(wo, stage)[1] * ratio * 10) / 10];
     }
     default:
       return null;
@@ -195,22 +196,25 @@ export default function StageFormScreen() {
   const setValue = (key: string, v: string) => setValues((s) => ({ ...s, [key]: v }));
 
   // Per-field issue (range check mirror); hard_block_max escalates over-max.
-  // Derived ranges may need start-phase values (WFT <- % solids recorded at start).
+  // Derived ranges may need start-phase values (WFT <- product recorded at start).
+  const rangeCtx = useMemo(
+    () => ({ ...Object.fromEntries(Object.entries(stageMeta?.start_fields ?? {}).map(([k, val]) => [k, String(val)])), ...values }),
+    [stageMeta, values],
+  );
   const fieldIssue = useCallback(
     (def: FieldDef): { msg: string; hardBlock: boolean } | null => {
       if (!wo || !stageMeta) return null;
       if (def.type !== "number" && def.type !== "decimal") return null;
       const v = n(values[def.key] ?? "");
       if (v == null) return null;
-      const ctx = { ...Object.fromEntries(Object.entries(stageMeta.start_fields ?? {}).map(([k, val]) => [k, String(val)])), ...values };
-      const range = fieldRange(wo, stageMeta, def, ctx);
+      const range = fieldRange(wo, stageMeta, def, rangeCtx, paintOpts?.wft_ratios);
       if (!range) return null;
       const [lo, hi] = range;
       if (v > hi) return { msg: `Exceeds max ${hi}${def.unit ? ` ${def.unit}` : ""}`, hardBlock: !!def.hard_block_max };
       if (v < lo) return { msg: `Below min ${lo}${def.unit ? ` ${def.unit}` : ""}`, hardBlock: false };
       return null;
     },
-    [wo, stageMeta, values],
+    [wo, stageMeta, values, rangeCtx, paintOpts],
   );
 
   const activeDefs = phase === "start" ? startDefs : endDefs;
@@ -307,7 +311,7 @@ export default function StageFormScreen() {
   const renderField = (def: FieldDef) => {
     const issue = fieldIssue(def);
     const val = values[def.key] ?? "";
-    const range = stageMeta ? fieldRange(wo, stageMeta, def, values) : null;
+    const range = stageMeta ? fieldRange(wo, stageMeta, def, rangeCtx, paintOpts?.wft_ratios) : null;
     const caption =
       def.type === "number" || def.type === "decimal"
         ? range
