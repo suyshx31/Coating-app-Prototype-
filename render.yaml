@@ -25,12 +25,15 @@ services:
     name: coating-portal-web
     runtime: static
     rootDir: frontend
-    buildCommand: npm ci --legacy-peer-deps && npx expo export -p web
+    # Render runs its own npm install first; frontend/.npmrc sets legacy-peer-deps for it
+    buildCommand: npx expo export -p web
     staticPublishPath: dist
     routes:
       - type: rewrite
         source: /*
         destination: /index.html
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: EXPO_PUBLIC_BACKEND_URL
         value: https://coating-portal-api.onrender.com
